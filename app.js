@@ -99,6 +99,8 @@
       theme: 'classic',
       voiceName: '',
       rate: 0.95,
+      sound: true,
+      motion: true,
       quizTypes: QUIZ_TYPES.map(function (type) { return type.id; })
     };
   }
@@ -157,6 +159,8 @@
         theme: typeof data.theme === 'string' ? data.theme : 'classic',
         voiceName: typeof data.voiceName === 'string' ? data.voiceName : '',
         rate: Number(data.rate) || 0.95,
+        sound: data.sound !== false,
+        motion: data.motion !== false,
         quizTypes: savedTypes.length ? savedTypes : knownTypes
       };
     } catch (err) {
@@ -539,6 +543,7 @@
 
   function openVoiceSheet() {
     renderVoiceOptions();
+    renderToggles();
     const rate = Number(state.rate) || 0.95;
     const range = $('rateRange');
     if (range) range.value = String(rate);
@@ -679,6 +684,130 @@
     toastTimer = setTimeout(function () { el.remove(); }, 2600);
   }
 
+  /* ---------- افکت صوتی و حرکت ---------- */
+
+  let audioCtx = null;
+
+  function getAudio() {
+    if (audioCtx) return audioCtx;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try {
+      audioCtx = new Ctx();
+    } catch (err) {
+      audioCtx = null;
+    }
+    return audioCtx;
+  }
+
+  function tone(freq, delay, duration, type, volume) {
+    const ctx = getAudio();
+    if (!ctx) return;
+    const start = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume || 0.09, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.03);
+  }
+
+  function sfx(name) {
+    if (!state.sound) return;
+    const ctx = getAudio();
+    if (!ctx) return;
+    if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+
+    if (name === 'correct') {
+      tone(659, 0, 0.16, 'sine', 0.1);
+      tone(988, 0.09, 0.22, 'sine', 0.09);
+    } else if (name === 'wrong') {
+      tone(233, 0, 0.18, 'triangle', 0.09);
+      tone(175, 0.11, 0.26, 'triangle', 0.08);
+    } else if (name === 'flip') {
+      tone(587, 0, 0.07, 'sine', 0.05);
+      tone(880, 0.05, 0.09, 'sine', 0.04);
+    } else if (name === 'tap') {
+      tone(1046, 0, 0.045, 'sine', 0.03);
+    } else if (name === 'done') {
+      [523, 659, 784].forEach(function (freq, index) {
+        tone(freq, index * 0.1, 0.24, 'sine', 0.08);
+      });
+    } else if (name === 'level') {
+      [784, 1047, 1319, 1568].forEach(function (freq, index) {
+        tone(freq, index * 0.08, 0.28, 'triangle', 0.075);
+      });
+    }
+  }
+
+  function countUp(el, value) {
+    if (!el) return;
+    const target = Math.max(0, Math.round(Number(value) || 0));
+    const start = Number(el.dataset.value) || 0;
+    el.dataset.value = String(target);
+
+    if (!state.motion || start === target) {
+      el.textContent = toFa(target);
+      return;
+    }
+
+    const begin = performance.now();
+    const duration = 520;
+
+    const step = function (now) {
+      const progress = Math.min(1, (now - begin) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      el.textContent = toFa(Math.round(start + (target - start) * eased));
+      if (progress < 1) requestAnimationFrame(step);
+    };
+
+    requestAnimationFrame(step);
+  }
+
+  function pulse(el, correct) {
+    if (!el || !state.motion) return;
+    const cls = correct ? 'flash-correct' : 'flash-wrong';
+    el.classList.remove('flash-correct', 'flash-wrong');
+    void el.offsetWidth;
+    el.classList.add(cls);
+    setTimeout(function () { el.classList.remove(cls); }, 620);
+  }
+
+  function celebrate() {
+    if (!state.motion) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'confetti';
+    const colors = ['#d98324', '#0e6b5b', '#c93f68', '#4d8bff', '#e2a413'];
+
+    for (let i = 0; i < 30; i += 1) {
+      const piece = document.createElement('i');
+      piece.style.left = Math.round(Math.random() * 100) + '%';
+      piece.style.background = colors[i % colors.length];
+      piece.style.animationDelay = (Math.random() * 0.4).toFixed(2) + 's';
+      piece.style.animationDuration = (1.1 + Math.random() * 0.8).toFixed(2) + 's';
+      wrap.appendChild(piece);
+    }
+
+    document.body.appendChild(wrap);
+    setTimeout(function () { wrap.remove(); }, 2600);
+  }
+
+  function applyMotion() {
+    document.documentElement.classList.toggle('reduced-motion', !state.motion);
+  }
+
+  function renderToggles() {
+    const sound = $('soundToggle');
+    if (sound) sound.setAttribute('aria-checked', state.sound ? 'true' : 'false');
+    const motion = $('motionToggle');
+    if (motion) motion.setAttribute('aria-checked', state.motion ? 'true' : 'false');
+  }
+
   /* ---------- ناوبری ---------- */
 
   function go(view) {
@@ -738,12 +867,12 @@
     const percent = Math.round((mastered / TOTAL) * 100);
 
     setText('homePercent', toFa(percent) + '٪');
-    setText('homeLearned', toFa(mastered));
-    setText('homeTotal', toFa(TOTAL));
+    countUp($('homeLearned'), mastered);
+    countUp($('homeTotal'), TOTAL);
     setText('homeHeadline', headline(mastered));
-    setText('statStreak', toFa(streak()));
-    setText('statXp', toFa(state.xp));
-    setText('statDue', toFa(dueCount()));
+    countUp($('statStreak'), streak());
+    countUp($('statXp'), state.xp);
+    countUp($('statDue'), dueCount());
 
     const ring = $('ringFill');
     if (ring) ring.style.strokeDashoffset = String(RING_LEN * (1 - percent / 100));
@@ -764,7 +893,7 @@
     });
     const mastery = Math.round((levels / (TOTAL * 5)) * 100);
 
-    setText('repToday', toFa(today.reviews));
+    countUp($('repToday'), today.reviews);
     setText('repTime', faTime(today.seconds));
     setText('repMastery', toFa(mastery) + '٪');
     setText('repWeak', toFa(difficultCount()));
@@ -903,7 +1032,7 @@
       toast('فعلاً واژه‌ای برای مرور نیست.');
       return;
     }
-    session = { queue: queue, index: 0, correct: 0, deckId: deck };
+    session = { queue: queue, index: 0, correct: 0, deckId: deck, celebrated: false };
     go('cards');
     startStudyTimer();
     renderCard();
@@ -919,6 +1048,13 @@
 
     if (done) {
       setText('cardsProgress', 'پایان');
+      const doneBar = $('cardsBar');
+      if (doneBar) doneBar.style.width = '100%';
+      if (session && !session.celebrated) {
+        session.celebrated = true;
+        sfx('done');
+        celebrate();
+      }
       const total = session ? session.queue.length : 0;
       const correct = session ? session.correct : 0;
       setText('cardsDoneText', total
@@ -933,6 +1069,10 @@
     $('flashcard').classList.remove('flipped');
 
     setText('cardsProgress', toFa(session.index + 1) + ' / ' + toFa(session.queue.length));
+    const cardsBar = $('cardsBar');
+    if (cardsBar) {
+      cardsBar.style.width = Math.round((session.index / session.queue.length) * 100) + '%';
+    }
     setText('cardDeck', word.deckTitle);
     setText('cardEn', word.en);
     setText('cardIpa', word.ipa || '');
@@ -950,6 +1090,7 @@
     if (!session || session.index >= session.queue.length) return;
     const card = $('flashcard');
     card.classList.toggle('flipped');
+    sfx('flip');
     setText('cardsHint', card.classList.contains('flipped')
       ? 'اگر معنی را می‌دانستی «می‌دانستم» را بزن.'
       : 'روی کارت بزن تا معنی را ببینی، بعد خودت را بسنج.');
@@ -960,6 +1101,10 @@
     const word = session.queue[session.index];
 
     reviewWord(word.en, correct);
+    sfx(correct ? 'correct' : 'wrong');
+    pulse($('flashcard'), correct);
+    const record = recordOf(word.en);
+    if (correct && record && record.level === 5) sfx('level');
     if (correct) {
       session.correct += 1;
     } else if (session.queue.length < SESSION_SIZE + 8) {
@@ -1163,6 +1308,10 @@
     const promptEl = $('quizWord');
 
     setText('quizProgress', toFa(quiz.index + 1) + ' / ' + toFa(quiz.questions.length));
+    const quizBar = $('quizBar');
+    if (quizBar) {
+      quizBar.style.width = Math.round((quiz.index / quiz.questions.length) * 100) + '%';
+    }
     setText('quizScore', toFa(quiz.score) + ' درست');
     setText('quizHint', question.hint);
 
@@ -1199,6 +1348,8 @@
     });
 
     reviewWord(question.word.en, correct);
+    sfx(correct ? 'correct' : 'wrong');
+    pulse(document.querySelector('.quiz-card'), correct);
     if (correct) quiz.score += 1;
     else quiz.wrong.push(question.word);
 
@@ -1214,6 +1365,9 @@
     $('quizResult').hidden = false;
     stopStudyTimer();
 
+    const quizBar = $('quizBar');
+    if (quizBar) quizBar.style.width = '100%';
+
     const total = quiz.questions.length;
     const ratio = quiz.score / total;
 
@@ -1224,6 +1378,9 @@
     else if (ratio >= 0.7) message = 'خیلی خوب بود؛ چند واژه را یک بار دیگر مرور کن.';
     else if (ratio >= 0.4) message = 'قابل قبول است؛ واژه‌های اشتباه را با فلش‌کارت مرور کن.';
     setText('resultMsg', message);
+
+    sfx(ratio === 1 ? 'level' : 'done');
+    if (ratio === 1) celebrate();
 
     const hasWrong = quiz.wrong.length > 0;
     $('quizReviewWrap').hidden = !hasWrong;
@@ -1350,6 +1507,7 @@
 
     switch (el.dataset.action) {
       case 'go':
+        sfx('tap');
         go(el.dataset.view);
         break;
       case 'say':
@@ -1417,6 +1575,18 @@
         prefetchAudio();
         toast('تلفظ‌های انسانی از نو گرفته می‌شوند.');
         break;
+      case 'toggle-sound':
+        state.sound = !state.sound;
+        save();
+        renderToggles();
+        if (state.sound) sfx('correct');
+        break;
+      case 'toggle-motion':
+        state.motion = !state.motion;
+        save();
+        applyMotion();
+        renderToggles();
+        break;
       default:
         break;
     }
@@ -1443,7 +1613,9 @@
 
   setText('homeTotal', toFa(TOTAL));
   applyTheme(state.theme);
+  applyMotion();
   renderQuizTypes();
+  renderToggles();
   refreshHeader();
   renderHome();
   go('home');

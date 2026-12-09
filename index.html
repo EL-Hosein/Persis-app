@@ -152,6 +152,7 @@
           <h1 class="page-title">فلش‌کارت</h1>
           <span class="pill" id="cardsProgress">۰ / ۰</span>
         </div>
+        <div class="mini-bar"><i id="cardsBar"></i></div>
         <p class="muted" id="cardsHint">روی کارت بزن تا معنی را ببینی، بعد خودت را بسنج.</p>
 
         <div class="flashcard" id="flashcard" data-action="flip">
@@ -206,6 +207,7 @@
             <span class="pill" id="quizProgress">۰ / ۰</span>
             <span class="pill pill--soft" id="quizScore">۰ درست</span>
           </div>
+          <div class="mini-bar"><i id="quizBar"></i></div>
           <div class="quiz-card">
             <p class="quiz-prompt" id="quizHint">—</p>
             <p class="quiz-word quiz-word--en" id="quizWord">—</p>
@@ -288,6 +290,19 @@
           <span>سرعت گفتار <b id="rateValue">۰٫۹۵</b></span>
           <input type="range" id="rateRange" min="0.7" max="1.1" step="0.05" value="0.95" />
         </label>
+
+        <div class="switch-row">
+          <span>افکت‌های صوتی</span>
+          <button class="switch" id="soundToggle" data-action="toggle-sound" role="switch" aria-checked="true">
+            <i></i>
+          </button>
+        </div>
+        <div class="switch-row">
+          <span>انیمیشن‌ها</span>
+          <button class="switch" id="motionToggle" data-action="toggle-motion" role="switch" aria-checked="true">
+            <i></i>
+          </button>
+        </div>
 
         <div class="result-actions">
           <button class="btn btn-primary" data-action="test-voice">شنیدن نمونه</button>
