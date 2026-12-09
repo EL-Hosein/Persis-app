@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e6b5b" />
+  <title>زبان‌یار — یادگیری واژه‌های انگلیسی</title>
+  <meta name="description" content="زبان‌یار: واژه‌ها و اصطلاح‌های پرکاربرد انگلیسی را با فلش‌کارت، آزمون کوتاه و تکرار روزانه یاد بگیرید." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">زبان<span>یار</span></div>
+      <div class="streak" id="streakBadge" title="روزهای پیوستهٔ تمرین">
+        <span aria-hidden="true">🔥</span>
+        <b id="streakCount">۰</b>
+        <span class="streak-label">روز</span>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- خانه -->
+      <section class="view active" id="view-home">
+        <div class="hero">
+          <div class="hero-ring">
+            <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="ring-bg" cx="60" cy="60" r="52" />
+              <circle class="ring-fill" id="ringFill" cx="60" cy="60" r="52" />
+            </svg>
+            <div class="ring-label">
+              <b id="homePercent">۰٪</b>
+              <span>مسلط</span>
+            </div>
+          </div>
+          <div class="hero-body">
+            <p class="eyebrow">سلام، خوش برگشتی</p>
+            <h1 id="homeHeadline">با ۱۰ دقیقه در روز، واژه‌ها را تثبیت کن</h1>
+            <p class="hero-note"><b id="homeLearned">۰</b> واژه از <b id="homeTotal">۰</b> واژه را یاد گرفته‌ای</p>
+            <button class="btn btn-primary btn-block" data-action="start-cards">ادامهٔ یادگیری</button>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <b id="statStreak">۰</b>
+            <span>روز پیوسته</span>
+          </div>
+          <div class="stat">
+            <b id="statXp">۰</b>
+            <span>امتیاز</span>
+          </div>
+          <div class="stat">
+            <b id="statDue">۰</b>
+            <span>در انتظار مرور</span>
+          </div>
+        </div>
+
+        <h2 class="section-title">درس‌های پیشنهادی</h2>
+        <div class="grid" id="homeDecks"></div>
+        <button class="link-btn" data-action="go" data-view="decks">دیدن همهٔ درس‌ها ←</button>
+
+        <p class="footnote">
+          تلفظ واژه‌ها با صداگذار مرورگر پخش می‌شود؛ برای شنیدن آن به صداهای انگلیسی دستگاه نیاز است.
+        </p>
+        <button class="reset-btn" data-action="reset">شروع از نو (پاک کردن پیشرفت)</button>
+      </section>
+
+      <!-- درس‌ها -->
+      <section class="view" id="view-decks">
+        <h1 class="page-title">درس‌ها</h1>
+        <p class="muted">چهار دستهٔ واژهٔ پرکاربرد، هر دسته ۱۰ واژه با تلفظ و مثال.</p>
+        <div class="grid grid--wide" id="deckGrid"></div>
+      </section>
+
+      <!-- یک درس -->
+      <section class="view" id="view-deck">
+        <button class="back" data-action="go" data-view="decks">→ بازگشت به درس‌ها</button>
+        <h1 class="page-title" id="deckTitle">—</h1>
+        <p class="muted" id="deckSub">—</p>
+        <div class="deck-actions">
+          <button class="btn btn-primary" id="deckCardsBtn" data-action="start-cards" data-deck="">فلش‌کارت این درس</button>
+          <button class="btn btn-ghost" id="deckQuizBtn" data-action="start-quiz" data-deck="">آزمون این درس</button>
+        </div>
+        <input class="search" id="deckSearch" type="search" placeholder="جست‌وجو میان واژه‌های این درس…" />
+        <div class="word-list" id="deckWordList"></div>
+      </section>
+
+      <!-- فلش‌کارت -->
+      <section class="view" id="view-cards">
+        <div class="cards-head">
+          <h1 class="page-title">فلش‌کارت</h1>
+          <span class="pill" id="cardsProgress">۰ / ۰</span>
+        </div>
+        <p class="muted" id="cardsHint">روی کارت بزن تا معنی را ببینی، بعد خودت را بسنج.</p>
+
+        <div class="flashcard" id="flashcard" data-action="flip">
+          <div class="flashcard-inner">
+            <div class="face face-front">
+              <span class="chip" id="cardDeck">—</span>
+              <span class="card-en" id="cardEn">—</span>
+              <span class="card-ipa" id="cardIpa"></span>
+              <button class="icon-btn icon-btn--lg" id="cardSpeak" data-action="speak" data-text="" aria-label="پخش تلفظ">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+              </button>
+              <span class="card-toggle">برای دیدن معنی ضربه بزن</span>
+            </div>
+            <div class="face face-back">
+              <span class="card-fa" id="cardFa">—</span>
+              <span class="card-ex" id="cardEx"></span>
+              <span class="card-ex-fa" id="cardExFa"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-actions" id="cardActions">
+          <button class="btn btn-dont" data-action="answered" data-correct="0">نمی‌دانستم</button>
+          <button class="btn btn-know" data-action="answered" data-correct="1">می‌دانستم</button>
+        </div>
+
+        <div class="empty" id="cardsDone" hidden>
+          <p class="eyebrow">پایان مرور</p>
+          <h2>کارِ امروز تمام شد</h2>
+          <p class="muted" id="cardsDoneText"></p>
+          <div class="result-actions">
+            <button class="btn btn-primary" data-action="start-cards">یک مرور دیگر</button>
+            <button class="btn btn-ghost" data-action="go" data-view="home">خانه</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- آزمون -->
+      <section class="view" id="view-quiz">
+        <div id="quizIntro">
+          <h1 class="page-title">آزمون کوتاه</h1>
+          <p class="muted">هشت پرسش چندگزینه‌ای از واژه‌های درس‌ها. هر پاسخ درست، واژه را یک پله جلو می‌برد.</p>
+          <button class="btn btn-primary btn-block" data-action="start-quiz">شروع آزمون</button>
+        </div>
+
+        <div id="quizPlay" hidden>
+          <div class="quiz-top">
+            <span class="pill" id="quizProgress">۰ / ۰</span>
+            <span class="pill pill--soft" id="quizScore">۰ درست</span>
+          </div>
+          <div class="quiz-card">
+            <p class="quiz-prompt">کدام گزینه معنی این واژه است؟</p>
+            <p class="quiz-word" id="quizWord">—</p>
+            <div class="options" id="quizOptions"></div>
+          </div>
+        </div>
+
+        <div id="quizResult" hidden>
+          <div class="result-card">
+            <p class="eyebrow">نتیجهٔ آزمون</p>
+            <h2 id="resultScore">—</h2>
+            <p class="muted" id="resultMsg">—</p>
+            <div class="result-actions">
+              <button class="btn btn-primary" data-action="start-quiz">آزمون دوباره</button>
+              <button class="btn btn-ghost" data-action="go" data-view="home">خانه</button>
+            </div>
+          </div>
+          <div id="quizReviewWrap" hidden>
+            <h2 class="section-title">واژه‌هایی که نیاز به مرور دارند</h2>
+            <div class="word-list" id="quizReview"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="بخش‌های برنامه">
+      <button class="tab active" data-action="go" data-view="home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1v-9.5Z"/></svg>
+        <span>خانه</span>
+      </button>
+      <button class="tab" data-action="go" data-view="decks">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M19 18v3H6.5"/></svg>
+        <span>درس‌ها</span>
+      </button>
+      <button class="tab" data-action="start-cards">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="14" height="12" rx="2.5"/><path d="M7.5 4h9.5A3 3 0 0 1 20 7v7"/></svg>
+        <span>فلش‌کارت</span>
+      </button>
+      <button class="tab" data-action="go" data-view="quiz">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+        <span>آزمون</span>
+      </button>
+    </nav>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
