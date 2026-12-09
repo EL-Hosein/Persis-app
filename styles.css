@@ -1119,7 +1119,7 @@ html[data-theme='honey'] {
   height: 58px;
   border-radius: 18px;
   background: var(--saffron-soft);
-  color: var(--teal-deep);
+  color: var(--ink);
   font-size: 26px;
   font-weight: 800;
 }
