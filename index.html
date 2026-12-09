@@ -76,6 +76,39 @@
           </div>
         </div>
 
+        <h2 class="section-title">گزارش پیشرفت</h2>
+        <div class="report-grid">
+          <div class="report-card">
+            <b id="repToday">۰</b>
+            <span>مرور امروز</span>
+          </div>
+          <div class="report-card">
+            <b id="repTime">۰ ثانیه</b>
+            <span>زمان مطالعه امروز</span>
+          </div>
+          <div class="report-card">
+            <b id="repMastery">۰٪</b>
+            <span>میانگین تسلط</span>
+          </div>
+          <div class="report-card">
+            <b id="repWeak">۰</b>
+            <span>واژهٔ دشوار</span>
+          </div>
+        </div>
+
+        <div class="week">
+          <div class="week-head">
+            <h3>روند هفته</h3>
+            <span class="muted">شمار مرورهای هر روز</span>
+          </div>
+          <div class="chart" id="weekChart"></div>
+        </div>
+
+        <div class="weak-block">
+          <h3>نقاط ضعف</h3>
+          <div class="weak-list" id="weakList"></div>
+        </div>
+
         <h2 class="section-title">درس‌های پیشنهادی</h2>
         <div class="grid" id="homeDecks"></div>
         <button class="link-btn" data-action="go" data-view="decks">دیدن همهٔ درس‌ها ←</button>
@@ -120,15 +153,17 @@
               <span class="chip" id="cardDeck">—</span>
               <span class="card-en" id="cardEn">—</span>
               <span class="card-ipa" id="cardIpa"></span>
-              <button class="icon-btn icon-btn--lg" id="cardSpeak" data-action="speak" data-text="" aria-label="پخش تلفظ">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
-              </button>
+              <div class="card-voices">
+                <button class="mini" id="cardUs" data-action="say" data-accent="en-US" data-text="">US</button>
+                <button class="mini" id="cardUk" data-action="say" data-accent="en-GB" data-text="">UK</button>
+              </div>
               <span class="card-toggle">برای دیدن معنی ضربه بزن</span>
             </div>
             <div class="face face-back">
               <span class="card-fa" id="cardFa">—</span>
               <span class="card-ex" id="cardEx"></span>
               <span class="card-ex-fa" id="cardExFa"></span>
+              <button class="mini mini--light" id="cardExampleSay" data-action="say" data-text="">مثال را بشنو</button>
             </div>
           </div>
         </div>
@@ -153,7 +188,9 @@
       <section class="view" id="view-quiz">
         <div id="quizIntro">
           <h1 class="page-title">آزمون کوتاه</h1>
-          <p class="muted">هشت پرسش چندگزینه‌ای از واژه‌های درس‌ها. هر پاسخ درست، واژه را یک پله جلو می‌برد.</p>
+          <p class="muted">هشت پرسش از واژه‌های درس‌ها؛ نوع پرسش‌ها را خودت انتخاب کن.</p>
+          <h2 class="section-title">نوع پرسش‌ها</h2>
+          <div class="type-chips" id="quizTypes"></div>
           <button class="btn btn-primary btn-block" data-action="start-quiz">شروع آزمون</button>
         </div>
 
@@ -163,8 +200,9 @@
             <span class="pill pill--soft" id="quizScore">۰ درست</span>
           </div>
           <div class="quiz-card">
-            <p class="quiz-prompt">کدام گزینه معنی این واژه است؟</p>
-            <p class="quiz-word" id="quizWord">—</p>
+            <p class="quiz-prompt" id="quizHint">—</p>
+            <p class="quiz-word quiz-word--en" id="quizWord">—</p>
+            <button class="mini mini--listen hidden" id="quizListen" data-action="quiz-listen">پخش دوبارهٔ صدا</button>
             <div class="options" id="quizOptions"></div>
           </div>
         </div>

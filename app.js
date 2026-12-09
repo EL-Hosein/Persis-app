@@ -1,4 +1,4 @@
-/* زبان‌یار — منطق برنامه */
+/* پرسس — منطق برنامه: مرور هوشمند، تلفظ، آزمون‌های متنوع، گزارش پیشرفت */
 (function () {
   'use strict';
 
@@ -7,7 +7,28 @@
   const SESSION_SIZE = 10;
   const QUIZ_SIZE = 8;
   const RING_LEN = 2 * Math.PI * 52;
+  const DAY = 86400000;
+  const MINUTE = 60000;
   const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+
+  const SPEAKER_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M11 5 6 9H3v6h3l5 4V5Z"/>' +
+      '<path d="M15.5 8.5a5 5 0 0 1 0 7"/>' +
+      '<path d="M18.5 6a8.5 8.5 0 0 1 0 12"/>' +
+    '</svg>';
+
+  const QUIZ_TYPES = [
+    { id: 'en2fa', label: 'انگلیسی → فارسی' },
+    { id: 'fa2en', label: 'فارسی → انگلیسی' },
+    { id: 'blank', label: 'جای خالی' },
+    { id: 'spell', label: 'املای درست' },
+    { id: 'listen', label: 'شنیداری' }
+  ];
+
+  const speechOk = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  const recordOk = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia &&
+    window.MediaRecorder);
 
   const WORDS = DECKS.flatMap(function (deck) {
     return deck.words.map(function (word) {
@@ -31,10 +52,80 @@
     if (el) el.textContent = text;
   }
 
-  /* ---------- ذخیره‌سازی پیشرفت ---------- */
+  function attr(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function faTime(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    if (total < 60) return toFa(total) + ' ثانیه';
+    return toFa(Math.round(total / 60)) + ' دقیقه';
+  }
+
+  function shuffle(list) {
+    const copy = list.slice();
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  /* ---------- مرور فاصله‌دار ---------- */
+
+  const INTERVALS = [10 * MINUTE, DAY, 3 * DAY, 7 * DAY, 16 * DAY, 35 * DAY];
+
+  function clampLevel(value) {
+    return Math.max(0, Math.min(5, Math.round(Number(value) || 0)));
+  }
+
+  function nextInterval(level) {
+    return INTERVALS[clampLevel(level)] || INTERVALS[0];
+  }
 
   function emptyState() {
-    return { words: {}, days: [], xp: 0, theme: 'classic' };
+    return {
+      version: 2,
+      words: {},
+      days: [],
+      history: {},
+      xp: 0,
+      theme: 'classic',
+      quizTypes: QUIZ_TYPES.map(function (type) { return type.id; })
+    };
+  }
+
+  function newRecord() {
+    return { level: 0, due: 0, seen: 0, lapses: 0, t: 0 };
+  }
+
+  function normalizeRecord(raw) {
+    if (!raw || typeof raw !== 'object') return newRecord();
+    if (typeof raw.level === 'number') {
+      return {
+        level: clampLevel(raw.level),
+        due: Number(raw.due) || 0,
+        seen: Number(raw.seen) || 0,
+        lapses: Number(raw.lapses) || 0,
+        t: Number(raw.t) || 0
+      };
+    }
+    // پیشرفت نسخهٔ قدیمی: درجه با نام s ذخیره می‌شد
+    const level = clampLevel(raw.s);
+    const t = Number(raw.t) || 0;
+    return {
+      level: level,
+      due: t ? t + nextInterval(level) : 0,
+      seen: Number(raw.seen) || 0,
+      lapses: 0,
+      t: t
+    };
   }
 
   function load() {
@@ -42,11 +133,27 @@
       const raw = localStorage.getItem(STORE_KEY);
       if (!raw) return emptyState();
       const data = JSON.parse(raw) || {};
+
+      const words = {};
+      if (data.words && typeof data.words === 'object') {
+        Object.keys(data.words).forEach(function (key) {
+          words[key] = normalizeRecord(data.words[key]);
+        });
+      }
+
+      const knownTypes = QUIZ_TYPES.map(function (type) { return type.id; });
+      const savedTypes = Array.isArray(data.quizTypes)
+        ? data.quizTypes.filter(function (id) { return knownTypes.indexOf(id) !== -1; })
+        : knownTypes;
+
       return {
-        words: data.words && typeof data.words === 'object' ? data.words : {},
+        version: 2,
+        words: words,
         days: Array.isArray(data.days) ? data.days : [],
+        history: data.history && typeof data.history === 'object' ? data.history : {},
         xp: Number(data.xp) || 0,
-        theme: typeof data.theme === 'string' ? data.theme : 'classic'
+        theme: typeof data.theme === 'string' ? data.theme : 'classic',
+        quizTypes: savedTypes.length ? savedTypes : knownTypes
       };
     } catch (err) {
       return emptyState();
@@ -89,59 +196,278 @@
     return count;
   }
 
-  /* ---------- وضعیت هر واژه ---------- */
-
-  function strength(en) {
-    const record = state.words[en];
-    return record ? Number(record.s) || 0 : 0;
+  function recordOf(en) {
+    return state.words[en] || null;
   }
 
-  function recordAnswer(en, correct) {
-    const previous = state.words[en] || { s: 0, seen: 0, t: 0 };
-    state.words[en] = {
-      s: Math.max(0, Math.min(5, (Number(previous.s) || 0) + (correct ? 1 : -1))),
-      seen: (Number(previous.seen) || 0) + 1,
-      t: Date.now()
+  function bumpHistory(reviews, correct) {
+    const key = dayKey();
+    const day = state.history[key] || { reviews: 0, correct: 0, seconds: 0 };
+    day.reviews = (Number(day.reviews) || 0) + reviews;
+    day.correct = (Number(day.correct) || 0) + correct;
+    day.seconds = Number(day.seconds) || 0;
+    state.history[key] = day;
+
+    const keep = 60;
+    const keys = Object.keys(state.history).sort();
+    if (keys.length > keep) {
+      keys.slice(0, keys.length - keep).forEach(function (oldKey) {
+        delete state.history[oldKey];
+      });
+    }
+  }
+
+  function addSeconds(seconds) {
+    if (seconds <= 0) return;
+    const key = dayKey();
+    const day = state.history[key] || { reviews: 0, correct: 0, seconds: 0 };
+    day.seconds = (Number(day.seconds) || 0) + seconds;
+    day.reviews = Number(day.reviews) || 0;
+    day.correct = Number(day.correct) || 0;
+    state.history[key] = day;
+  }
+
+  function historyOf(date) {
+    const day = state.history[dayKey(date)];
+    return {
+      reviews: (day && Number(day.reviews)) || 0,
+      correct: (day && Number(day.correct)) || 0,
+      seconds: (day && Number(day.seconds)) || 0
     };
-    state.xp += correct ? 5 : 1;
-    touchToday();
-    save();
-    refreshHeader();
   }
 
   function masteredCount() {
     return WORDS.filter(function (word) {
-      return strength(word.en) >= MASTERED_AT;
+      const record = recordOf(word.en);
+      return record && record.level >= MASTERED_AT;
     }).length;
   }
 
-  function dueWords(deckId) {
+  function dueCount() {
+    const now = Date.now();
+    return WORDS.filter(function (word) {
+      const record = recordOf(word.en);
+      return !record || record.due <= now;
+    }).length;
+  }
+
+  function difficultCount() {
+    return WORDS.filter(function (word) {
+      const record = recordOf(word.en);
+      return record && record.seen > 0 && record.level < 2;
+    }).length;
+  }
+
+  // واژه‌های سررسیده اول می‌آیند؛ اگر کم بودند، نزدیک‌ترین موعدها هم اضافه می‌شوند
+  function pickWords(deckId, count) {
     const pool = deckId
       ? WORDS.filter(function (word) { return word.deckId === deckId; })
       : WORDS;
-    return pool
-      .map(function (word) {
-        const record = state.words[word.en];
-        return { word: word, s: strength(word.en), t: record ? Number(record.t) || 0 : 0 };
-      })
-      .sort(function (a, b) {
-        return a.s - b.s || a.t - b.t;
-      })
-      .map(function (item) { return item.word; });
+    return pool.map(function (word) {
+      const record = recordOf(word.en);
+      return { word: word, due: record ? record.due : 0, level: record ? record.level : 0 };
+    }).sort(function (a, b) {
+      return a.due - b.due || a.level - b.level;
+    }).slice(0, count).map(function (item) { return item.word; });
   }
 
-  function shuffle(list) {
-    const copy = list.slice();
-    for (let i = copy.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const tmp = copy[i];
-      copy[i] = copy[j];
-      copy[j] = tmp;
+  function reviewLabel(record) {
+    if (!record || !record.seen) return 'تازه';
+    const diff = record.due - Date.now();
+    if (diff <= 0) return 'مرور: امروز';
+    if (diff < DAY) {
+      const hours = Math.max(1, Math.round(diff / (60 * MINUTE)));
+      return 'مرور: ' + toFa(hours) + ' ساعت دیگر';
     }
-    return copy;
+    return 'مرور: ' + toFa(Math.max(1, Math.round(diff / DAY))) + ' روز دیگر';
   }
 
-  /* ---------- صدا و پیام ---------- */
+  function reviewWord(en, correct) {
+    const previous = recordOf(en) || newRecord();
+    const level = correct ? clampLevel(previous.level + 1) : clampLevel(previous.level - 2);
+
+    state.words[en] = {
+      level: level,
+      due: Date.now() + nextInterval(correct ? level : 0),
+      seen: previous.seen + 1,
+      lapses: previous.lapses + (correct ? 0 : 1),
+      t: Date.now()
+    };
+
+    state.xp += correct ? 5 : 1;
+    bumpHistory(1, correct ? 1 : 0);
+    touchToday();
+    flushStudyTimer();
+    save();
+    refreshHeader();
+  }
+
+  /* ---------- صدا ---------- */
+
+  let voices = [];
+
+  function loadVoices() {
+    if (!speechOk) return;
+    try {
+      voices = window.speechSynthesis.getVoices() || [];
+    } catch (err) {
+      voices = [];
+    }
+  }
+
+  if (speechOk) {
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }
+
+  function findVoice(lang) {
+    const want = lang.replace('_', '-').toLowerCase();
+    return voices.find(function (voice) {
+      return voice.lang && voice.lang.replace('_', '-').toLowerCase() === want;
+    }) || voices.find(function (voice) {
+      return voice.lang && voice.lang.toLowerCase().indexOf('en') === 0;
+    }) || null;
+  }
+
+  function speak(text, accent) {
+    if (!text) return;
+    if (!speechOk) {
+      toast('مرورگر فعلی تلفظ را پشتیبانی نمی‌کند.');
+      return;
+    }
+    const lang = accent || 'en-US';
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voice = findVoice(lang);
+      if (voice) utterance.voice = voice;
+      utterance.lang = lang;
+      utterance.rate = 0.92;
+      window.speechSynthesis.speak(utterance);
+    } catch (err) {
+      toast('پخش تلفظ ممکن نشد.');
+    }
+  }
+
+  /* ---------- ضبط صدای زبان‌آموز ---------- */
+
+  let recording = { active: false, word: null, media: null, chunks: [], urls: {} };
+
+  function recordButton(word) {
+    const list = document.querySelectorAll('[data-action="record"]');
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].dataset.word === word) return list[i];
+    }
+    return null;
+  }
+
+  function playRecordingButton(word) {
+    const list = document.querySelectorAll('[data-action="play-recording"]');
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].dataset.word === word) return list[i];
+    }
+    return null;
+  }
+
+  function updateRecordUi(word) {
+    const recordBtn = recordButton(word);
+    if (recordBtn) {
+      if (recording.active && recording.word === word) recordBtn.textContent = 'توقف';
+      else recordBtn.textContent = recording.urls[word] ? 'ضبط دوباره' : 'ضبط';
+    }
+    const playBtn = playRecordingButton(word);
+    if (playBtn) playBtn.classList.toggle('hidden', !recording.urls[word]);
+  }
+
+  function startRecording(word) {
+    if (!recordOk) {
+      toast('ضبط صدا در این مرورگر پشتیبانی نمی‌شود.');
+      return;
+    }
+    if (recording.active) return;
+
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      const media = new MediaRecorder(stream);
+      const chunks = [];
+      const urls = recording.urls;
+      recording = { active: true, word: word, media: media, chunks: chunks, urls: urls };
+
+      media.ondataavailable = function (event) {
+        if (event.data && event.data.size) chunks.push(event.data);
+      };
+
+      media.onstop = function () {
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        const blob = new Blob(chunks, { type: 'audio/webm' });
+        if (recording.urls[word]) URL.revokeObjectURL(recording.urls[word]);
+        recording.urls[word] = URL.createObjectURL(blob);
+        recording.active = false;
+        recording.word = null;
+        updateRecordUi(word);
+        toast('ضبط شد؛ حالا با نمونه مقایسه کن.');
+      };
+
+      media.start();
+      updateRecordUi(word);
+    }).catch(function () {
+      toast('دسترسی به میکروفون داده نشد.');
+    });
+  }
+
+  function stopRecording() {
+    if (recording.active && recording.media && recording.media.state !== 'inactive') {
+      recording.media.stop();
+    }
+  }
+
+  function toggleRecording(word) {
+    if (recording.active) {
+      if (recording.word === word) stopRecording();
+      else toast('اول ضبط فعلی را متوقف کن.');
+      return;
+    }
+    startRecording(word);
+  }
+
+  function playRecording(word) {
+    const url = recording.urls[word];
+    if (!url) return;
+    try {
+      new Audio(url).play();
+    } catch (err) {
+      toast('پخش ضبط ممکن نشد.');
+    }
+  }
+
+  /* ---------- زمان مطالعه ---------- */
+
+  let studyStartedAt = null;
+
+  function startStudyTimer() {
+    if (!studyStartedAt) studyStartedAt = Date.now();
+  }
+
+  function flushStudyTimer() {
+    if (!studyStartedAt) return;
+    const seconds = Math.round((Date.now() - studyStartedAt) / 1000);
+    studyStartedAt = Date.now();
+    if (seconds > 0) {
+      addSeconds(seconds);
+      save();
+    }
+  }
+
+  function stopStudyTimer() {
+    if (!studyStartedAt) return;
+    flushStudyTimer();
+    studyStartedAt = null;
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) flushStudyTimer();
+  });
+
+  /* ---------- پیام کوتاه ---------- */
 
   let toastTimer = null;
 
@@ -153,29 +479,14 @@
     el.textContent = message;
     document.body.appendChild(el);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.remove(); }, 2400);
-  }
-
-  function speak(text) {
-    if (!text) return;
-    if (!('speechSynthesis' in window)) {
-      toast('مرورگر فعلی تلفظ را پشتیبانی نمی‌کند.');
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'en-US';
-      utterance.rate = 0.9;
-      window.speechSynthesis.speak(utterance);
-    } catch (err) {
-      toast('پخش تلفظ ممکن نشد.');
-    }
+    toastTimer = setTimeout(function () { el.remove(); }, 2600);
   }
 
   /* ---------- ناوبری ---------- */
 
   function go(view) {
+    stopStudyTimer();
+
     document.querySelectorAll('.view').forEach(function (el) {
       el.classList.toggle('active', el.id === 'view-' + view);
     });
@@ -204,7 +515,8 @@
 
   function deckCard(deck) {
     const learned = deck.words.filter(function (word) {
-      return strength(word.en) >= MASTERED_AT;
+      const record = recordOf(word.en);
+      return record && record.level >= MASTERED_AT;
     }).length;
     const percent = Math.round((learned / deck.words.length) * 100);
     return '' +
@@ -234,25 +546,93 @@
     setText('homeHeadline', headline(mastered));
     setText('statStreak', toFa(streak()));
     setText('statXp', toFa(state.xp));
-    setText('statDue', toFa(TOTAL - mastered));
+    setText('statDue', toFa(dueCount()));
 
     const ring = $('ringFill');
-    if (ring) {
-      ring.style.strokeDashoffset = String(RING_LEN * (1 - percent / 100));
-    }
+    if (ring) ring.style.strokeDashoffset = String(RING_LEN * (1 - percent / 100));
 
     const container = $('homeDecks');
     if (container) container.innerHTML = DECKS.map(deckCard).join('');
 
+    renderReport();
     refreshHeader();
   }
+
+  function renderReport() {
+    const today = historyOf(new Date());
+    let levels = 0;
+    WORDS.forEach(function (word) {
+      const record = recordOf(word.en);
+      if (record) levels += record.level;
+    });
+    const mastery = Math.round((levels / (TOTAL * 5)) * 100);
+
+    setText('repToday', toFa(today.reviews));
+    setText('repTime', faTime(today.seconds));
+    setText('repMastery', toFa(mastery) + '٪');
+    setText('repWeak', toFa(difficultCount()));
+
+    renderWeekChart();
+    renderWeak();
+  }
+
+  function renderWeekChart() {
+    const container = $('weekChart');
+    if (!container) return;
+
+    const weekdays = ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه'];
+    const days = [];
+    for (let i = 6; i >= 0; i -= 1) {
+      const date = new Date();
+      date.setDate(date.getDate() - i);
+      days.push(date);
+    }
+
+    const values = days.map(function (date) { return historyOf(date).reviews; });
+    const max = Math.max.apply(null, values.concat([1]));
+
+    container.innerHTML = days.map(function (date, index) {
+      const value = values[index];
+      const height = Math.max(8, Math.round((value / max) * 100));
+      return '<div class="bar' + (index === days.length - 1 ? ' bar--today' : '') + '">' +
+        '<span class="bar-value">' + (value ? toFa(value) : '') + '</span>' +
+        '<span class="bar-track"><i style="height:' + height + '%"></i></span>' +
+        '<span class="bar-label">' + weekdays[date.getDay()] + '</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderWeak() {
+    const container = $('weakList');
+    if (!container) return;
+
+    const weak = WORDS.map(function (word) {
+      return { word: word, record: recordOf(word.en) };
+    }).filter(function (item) {
+      return item.record && item.record.level < MASTERED_AT;
+    }).sort(function (a, b) {
+      return b.record.lapses - a.record.lapses || a.record.level - b.record.level;
+    }).slice(0, 4);
+
+    container.innerHTML = weak.length
+      ? weak.map(function (item) {
+        return '<button class="weak-item" data-action="say" data-text="' + attr(item.word.en) + '">' +
+          '<span class="weak-main">' +
+            '<span class="weak-en">' + item.word.en + '</span>' +
+            '<span class="weak-fa">' + item.word.fa + '</span>' +
+          '</span>' +
+          '<span class="weak-meta">' + reviewLabel(item.record) + '</span>' +
+        '</button>';
+      }).join('')
+      : '<p class="muted">هنوز واژه‌ای مرور نشده؛ با فلش‌کارت شروع کن.</p>';
+  }
+
+  /* ---------- درس‌ها ---------- */
 
   function renderDecks() {
     const container = $('deckGrid');
     if (container) container.innerHTML = DECKS.map(deckCard).join('');
   }
-
-  /* ---------- یک درس ---------- */
 
   let activeDeck = null;
 
@@ -283,6 +663,12 @@
   }
 
   function wordRow(word) {
+    const record = recordOf(word.en);
+    const hasClip = Boolean(recording.urls[word.en]);
+    const recordLabel = recording.active && recording.word === word.en
+      ? 'توقف'
+      : (hasClip ? 'ضبط دوباره' : 'ضبط');
+
     return '' +
       '<article class="word-row">' +
         '<div class="word-top">' +
@@ -290,17 +676,22 @@
             '<span class="word-en">' + word.en + '</span>' +
             '<span class="word-ipa">' + (word.ipa || '') + '</span>' +
           '</div>' +
-          '<button class="icon-btn" data-action="speak" data-text="' + word.en + '" aria-label="پخش تلفظ">' +
-            '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-              '<path d="M11 5 6 9H3v6h3l5 4V5Z"/>' +
-              '<path d="M15.5 8.5a5 5 0 0 1 0 7"/>' +
-              '<path d="M18.5 6a8.5 8.5 0 0 1 0 12"/>' +
-            '</svg>' +
+          '<button class="icon-btn" data-action="say" data-text="' + attr(word.en) + '" aria-label="پخش تلفظ">' +
+            SPEAKER_ICON +
           '</button>' +
         '</div>' +
         '<p class="word-fa">' + word.fa + '</p>' +
         '<p class="word-ex">' + word.ex + '</p>' +
         '<p class="word-ex-fa">' + word.exFa + '</p>' +
+        '<div class="word-tools">' +
+          '<button class="mini" data-action="say" data-accent="en-US" data-text="' + attr(word.en) + '">US</button>' +
+          '<button class="mini" data-action="say" data-accent="en-GB" data-text="' + attr(word.en) + '">UK</button>' +
+          '<button class="mini" data-action="say" data-text="' + attr(word.ex) + '">مثال</button>' +
+          '<button class="mini" data-action="record" data-word="' + attr(word.en) + '">' + recordLabel + '</button>' +
+          '<button class="mini mini--play' + (hasClip ? '' : ' hidden') + '" data-action="play-recording" data-word="' +
+            attr(word.en) + '">پخش صدا</button>' +
+          '<span class="word-review">' + reviewLabel(record) + '</span>' +
+        '</div>' +
       '</article>';
   }
 
@@ -309,14 +700,15 @@
   let session = null;
 
   function startCards(deckId) {
-    const deck = deckId ? deckId : null;
-    const queue = dueWords(deck).slice(0, SESSION_SIZE);
+    const deck = deckId || null;
+    const queue = pickWords(deck, SESSION_SIZE);
     if (!queue.length) {
       toast('فعلاً واژه‌ای برای مرور نیست.');
       return;
     }
     session = { queue: queue, index: 0, correct: 0, deckId: deck };
     go('cards');
+    startStudyTimer();
     renderCard();
   }
 
@@ -332,21 +724,16 @@
       setText('cardsProgress', 'پایان');
       const total = session ? session.queue.length : 0;
       const correct = session ? session.correct : 0;
-      setText(
-        'cardsDoneText',
-        total
-          ? toFa(total) + ' کارت مرور شد؛ ' + toFa(correct) + ' واژه را می‌دانستی.'
-          : ''
-      );
+      setText('cardsDoneText', total
+        ? toFa(total) + ' کارت مرور شد؛ ' + toFa(correct) + ' واژه را می‌دانستی.'
+        : '');
       const retry = $('cardsDone').querySelector('[data-action="start-cards"]');
       if (retry && session) retry.dataset.deck = session.deckId || '';
       return;
     }
 
     const word = session.queue[session.index];
-    const card = $('flashcard');
-    card.classList.remove('flipped');
-    $('cardSpeak').dataset.text = word.en;
+    $('flashcard').classList.remove('flipped');
 
     setText('cardsProgress', toFa(session.index + 1) + ' / ' + toFa(session.queue.length));
     setText('cardDeck', word.deckTitle);
@@ -356,25 +743,32 @@
     setText('cardEx', word.ex || '');
     setText('cardExFa', word.exFa || '');
     setText('cardsHint', 'روی کارت بزن تا معنی را ببینی، بعد خودت را بسنج.');
+
+    $('cardUs').dataset.text = word.en;
+    $('cardUk').dataset.text = word.en;
+    $('cardExampleSay').dataset.text = word.ex || '';
   }
 
   function flipCard() {
     if (!session || session.index >= session.queue.length) return;
     const card = $('flashcard');
     card.classList.toggle('flipped');
-    setText(
-      'cardsHint',
-      card.classList.contains('flipped')
-        ? 'اگر معنی را می‌دانستی «می‌دانستم» را بزن.'
-        : 'روی کارت بزن تا معنی را ببینی، بعد خودت را بسنج.'
-    );
+    setText('cardsHint', card.classList.contains('flipped')
+      ? 'اگر معنی را می‌دانستی «می‌دانستم» را بزن.'
+      : 'روی کارت بزن تا معنی را ببینی، بعد خودت را بسنج.');
   }
 
   function answerCard(correct) {
     if (!session || session.index >= session.queue.length) return;
     const word = session.queue[session.index];
-    recordAnswer(word.en, correct);
-    if (correct) session.correct += 1;
+
+    reviewWord(word.en, correct);
+    if (correct) {
+      session.correct += 1;
+    } else if (session.queue.length < SESSION_SIZE + 8) {
+      // واژهٔ فراموش‌شده در همین جلسه یک بار دیگر می‌آید
+      session.queue.push(word);
+    }
     session.index += 1;
     renderCard();
   }
@@ -383,66 +777,231 @@
 
   let quiz = null;
 
-  function buildOptions(word) {
-    const distractors = shuffle(WORDS.filter(function (other) {
-      return other.en !== word.en && other.fa !== word.fa;
-    })).slice(0, 3).map(function (other) { return other.fa; });
-    return shuffle([word.fa].concat(distractors));
+  function availableTypes() {
+    return state.quizTypes.filter(function (id) {
+      return id !== 'listen' || speechOk;
+    });
+  }
+
+  function renderQuizTypes() {
+    const container = $('quizTypes');
+    if (!container) return;
+    container.innerHTML = QUIZ_TYPES.map(function (type) {
+      const active = state.quizTypes.indexOf(type.id) !== -1;
+      return '<button class="type-chip' + (active ? ' type-chip--active' : '') +
+        '" data-action="toggle-type" data-type="' + type.id + '">' + type.label + '</button>';
+    }).join('');
+  }
+
+  function toggleType(id) {
+    const types = state.quizTypes.slice();
+    const index = types.indexOf(id);
+    if (index === -1) types.push(id);
+    else if (types.length > 1) types.splice(index, 1);
+    else {
+      toast('دست‌کم یک نوع پرسش لازم است.');
+      return;
+    }
+    state.quizTypes = QUIZ_TYPES.map(function (type) { return type.id; })
+      .filter(function (typeId) { return types.indexOf(typeId) !== -1; });
+    save();
+    renderQuizTypes();
+  }
+
+  function otherWords(word, count, key) {
+    const used = [word[key]];
+    const picked = [];
+    shuffle(WORDS).forEach(function (candidate) {
+      if (picked.length >= count) return;
+      const value = candidate[key];
+      if (value && used.indexOf(value) === -1) {
+        used.push(value);
+        picked.push(value);
+      }
+    });
+    return picked;
+  }
+
+  function blankOut(word) {
+    const escaped = word.en.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let pattern;
+    try {
+      pattern = new RegExp('\\b' + escaped + '\\b', 'i');
+    } catch (err) {
+      return null;
+    }
+    if (!pattern.test(word.ex)) return null;
+    return word.ex.replace(pattern, '____');
+  }
+
+  function spellVariants(word) {
+    const letters = word.split('');
+    const isLetter = function (ch) { return /[a-z]/i.test(ch); };
+    const candidates = [];
+
+    for (let i = 0; i < letters.length - 1; i += 1) {
+      if (isLetter(letters[i]) && isLetter(letters[i + 1]) && letters[i] !== letters[i + 1]) {
+        const copy = letters.slice();
+        const tmp = copy[i];
+        copy[i] = copy[i + 1];
+        copy[i + 1] = tmp;
+        candidates.push(copy.join(''));
+      }
+    }
+    for (let i = 1; i < letters.length; i += 1) {
+      if (!isLetter(letters[i])) continue;
+      candidates.push(word.slice(0, i) + word.slice(i + 1));
+      candidates.push(word.slice(0, i) + letters[i] + word.slice(i));
+    }
+
+    const unique = [];
+    candidates.forEach(function (candidate) {
+      if (candidate && candidate !== word && unique.indexOf(candidate) === -1) {
+        unique.push(candidate);
+      }
+    });
+    return shuffle(unique).slice(0, 3);
+  }
+
+  function withoutType(types, type) {
+    return types.filter(function (item) { return item !== type; });
+  }
+
+  function buildQuestion(word, types, depth) {
+    const round = depth || 0;
+    if (round > 4 || !types.length) return null;
+
+    const type = types[Math.floor(Math.random() * types.length)];
+
+    if (type === 'blank') {
+      const sentence = blankOut(word);
+      if (!sentence) return buildQuestion(word, withoutType(types, 'blank'), round + 1);
+      return {
+        type: type, word: word,
+        hint: 'جای خالی را کامل کن',
+        prompt: sentence, promptLang: 'en',
+        options: shuffle([word.en].concat(otherWords(word, 3, 'en'))),
+        answer: word.en, optionLang: 'en'
+      };
+    }
+
+    if (type === 'spell') {
+      const variants = spellVariants(word.en);
+      if (variants.length < 2) return buildQuestion(word, withoutType(types, 'spell'), round + 1);
+      return {
+        type: type, word: word,
+        hint: 'املای درست کدام است؟',
+        prompt: word.fa, promptLang: 'fa',
+        options: shuffle([word.en].concat(variants)),
+        answer: word.en, optionLang: 'en'
+      };
+    }
+
+    if (type === 'fa2en') {
+      return {
+        type: type, word: word,
+        hint: 'کدام واژه این معنی را دارد؟',
+        prompt: word.fa, promptLang: 'fa',
+        options: shuffle([word.en].concat(otherWords(word, 3, 'en'))),
+        answer: word.en, optionLang: 'en'
+      };
+    }
+
+    if (type === 'listen') {
+      if (!speechOk) return buildQuestion(word, withoutType(types, 'listen'), round + 1);
+      return {
+        type: type, word: word,
+        hint: 'گوش کن و واژه را انتخاب کن',
+        prompt: '', promptLang: 'none', listen: true,
+        options: shuffle([word.en].concat(otherWords(word, 3, 'en'))),
+        answer: word.en, optionLang: 'en'
+      };
+    }
+
+    return {
+      type: 'en2fa', word: word,
+      hint: 'معنی این واژه چیست؟',
+      prompt: word.en, promptLang: 'en',
+      options: shuffle([word.fa].concat(otherWords(word, 3, 'fa'))),
+      answer: word.fa, optionLang: 'fa'
+    };
   }
 
   function startQuiz(deckId) {
-    const deck = deckId ? deckId : null;
-    const pool = dueWords(deck);
-    const picked = shuffle(pool).slice(0, Math.min(QUIZ_SIZE, pool.length));
+    const deck = deckId || null;
+    const types = availableTypes();
+    if (!types.length) {
+      toast('دست‌کم یک نوع پرسش انتخاب کن.');
+      return;
+    }
 
+    const picked = shuffle(pickWords(deck, QUIZ_SIZE));
     if (picked.length < 4) {
       toast('برای آزمون دست‌کم ۴ واژه لازم است.');
       return;
     }
 
-    quiz = {
-      deckId: deck,
-      questions: picked.map(function (word) {
-        return { word: word, options: buildOptions(word) };
-      }),
-      index: 0,
-      score: 0,
-      wrong: []
-    };
+    const questions = [];
+    picked.forEach(function (word) {
+      const question = buildQuestion(word, types, 0) || buildQuestion(word, ['en2fa'], 0);
+      if (question) questions.push(question);
+    });
+    if (!questions.length) {
+      toast('ساختن پرسش ممکن نشد.');
+      return;
+    }
+
+    quiz = { deckId: deck, questions: questions, index: 0, score: 0, wrong: [] };
 
     go('quiz');
     $('quizIntro').hidden = true;
     $('quizResult').hidden = true;
     $('quizPlay').hidden = false;
+    startStudyTimer();
     renderQuestion();
   }
 
   function renderQuestion() {
     const question = quiz.questions[quiz.index];
+    const promptEl = $('quizWord');
+
     setText('quizProgress', toFa(quiz.index + 1) + ' / ' + toFa(quiz.questions.length));
     setText('quizScore', toFa(quiz.score) + ' درست');
-    setText('quizWord', question.word.en);
+    setText('quizHint', question.hint);
+
+    promptEl.textContent = question.prompt;
+    promptEl.classList.toggle('quiz-word--en', question.promptLang === 'en');
+    promptEl.classList.toggle('quiz-word--fa', question.promptLang === 'fa');
+    promptEl.classList.toggle('quiz-word--listen', question.promptLang === 'none');
+
+    $('quizListen').classList.toggle('hidden', !question.listen);
+
     $('quizOptions').innerHTML = question.options.map(function (option, index) {
-      return '<button class="option" data-action="quiz-answer" data-index="' + index + '">' +
-        option + '</button>';
+      return '<button class="option' + (question.optionLang === 'en' ? ' option--en' : '') +
+        '" data-action="quiz-answer" data-index="' + index + '">' + option + '</button>';
     }).join('');
+
+    if (question.listen) speak(question.word.en, state.voice);
+  }
+
+  function replayQuizAudio() {
+    if (!quiz || quiz.index >= quiz.questions.length) return;
+    speak(quiz.questions[quiz.index].word.en, state.voice);
   }
 
   function answerQuiz(index) {
     if (!quiz || quiz.index >= quiz.questions.length) return;
     const question = quiz.questions[quiz.index];
-    const buttons = Array.prototype.slice.call(
-      document.querySelectorAll('#quizOptions .option')
-    );
-    const correct = question.options[index] === question.word.fa;
+    const buttons = Array.prototype.slice.call(document.querySelectorAll('#quizOptions .option'));
+    const correct = question.options[index] === question.answer;
 
     buttons.forEach(function (button, i) {
       button.disabled = true;
-      if (question.options[i] === question.word.fa) button.classList.add('option--correct');
+      if (question.options[i] === question.answer) button.classList.add('option--correct');
       else if (i === index) button.classList.add('option--wrong');
     });
 
-    recordAnswer(question.word.en, correct);
+    reviewWord(question.word.en, correct);
     if (correct) quiz.score += 1;
     else quiz.wrong.push(question.word);
 
@@ -456,6 +1015,7 @@
   function renderQuizResult() {
     $('quizPlay').hidden = true;
     $('quizResult').hidden = false;
+    stopStudyTimer();
 
     const total = quiz.questions.length;
     const ratio = quiz.score / total;
@@ -595,8 +1155,9 @@
       case 'go':
         go(el.dataset.view);
         break;
+      case 'say':
       case 'speak':
-        speak(el.dataset.text);
+        speak(el.dataset.text, el.dataset.accent);
         break;
       case 'open-deck':
         openDeck(el.dataset.deck);
@@ -615,6 +1176,18 @@
         break;
       case 'quiz-answer':
         answerQuiz(Number(el.dataset.index));
+        break;
+      case 'quiz-listen':
+        replayQuizAudio();
+        break;
+      case 'toggle-type':
+        toggleType(el.dataset.type);
+        break;
+      case 'record':
+        toggleRecording(el.dataset.word);
+        break;
+      case 'play-recording':
+        playRecording(el.dataset.word);
         break;
       case 'reset':
         resetProgress();
@@ -644,6 +1217,7 @@
 
   setText('homeTotal', toFa(TOTAL));
   applyTheme(state.theme);
+  renderQuizTypes();
   refreshHeader();
   renderHome();
   go('home');
