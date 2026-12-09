@@ -34,7 +34,7 @@
   /* ---------- ذخیره‌سازی پیشرفت ---------- */
 
   function emptyState() {
-    return { words: {}, days: [], xp: 0 };
+    return { words: {}, days: [], xp: 0, theme: 'classic' };
   }
 
   function load() {
@@ -45,7 +45,8 @@
       return {
         words: data.words && typeof data.words === 'object' ? data.words : {},
         days: Array.isArray(data.days) ? data.days : [],
-        xp: Number(data.xp) || 0
+        xp: Number(data.xp) || 0,
+        theme: typeof data.theme === 'string' ? data.theme : 'classic'
       };
     } catch (err) {
       return emptyState();
@@ -184,6 +185,7 @@
 
     if (view === 'home') renderHome();
     if (view === 'decks') renderDecks();
+    if (view === 'league') renderLeague();
     if (view === 'quiz') {
       const running = quiz && quiz.index < quiz.questions.length;
       $('quizPlay').hidden = !running;
@@ -479,12 +481,108 @@
   function resetProgress() {
     const ok = window.confirm('همهٔ پیشرفت پاک شود و از نو شروع کنیم؟');
     if (!ok) return;
+    const theme = state.theme;
     state = emptyState();
+    state.theme = theme;
     save();
     quiz = null;
     session = null;
     go('home');
     toast('پیشرفت پاک شد.');
+  }
+
+  /* ---------- تم‌ها ---------- */
+
+  const THEMES = [
+    { id: 'classic', name: 'کلاسیک', note: 'همان تم اولیه', dots: ['#0e6b5b', '#f6f2ec', '#d98324'] },
+    { id: 'tootfarangi', name: 'توت‌فرنگی', note: 'روشن و دخترونه', dots: ['#c93f68', '#fff1f3', '#f07f3c'] },
+    { id: 'dragon', name: 'اژدها', note: 'شبانه و پسرونه', dots: ['#0d1220', '#2f6bff', '#b6f04a'] },
+    { id: 'honey', name: 'عسلی', note: 'گرم و طلایی', dots: ['#b3701b', '#fdf6e6', '#e2a413'] }
+  ];
+
+  function themeName(id) {
+    const theme = THEMES.find(function (item) { return item.id === id; });
+    return theme ? theme.name : '';
+  }
+
+  function renderThemeSheet() {
+    const grid = $('themeGrid');
+    if (!grid) return;
+    grid.innerHTML = THEMES.map(function (theme) {
+      const dots = theme.dots.map(function (color) {
+        return '<i style="background:' + color + '"></i>';
+      }).join('');
+      return '<button class="theme-card' +
+        (state.theme === theme.id ? ' theme-card--active' : '') + '"' +
+        ' data-action="set-theme" data-theme="' + theme.id + '">' +
+        '<span class="theme-dots">' + dots + '</span>' +
+        '<span class="theme-name">' + theme.name + '</span>' +
+        '<span class="theme-note">' + theme.note + '</span>' +
+        '</button>';
+    }).join('');
+  }
+
+  function applyTheme(id) {
+    const next = THEMES.some(function (theme) { return theme.id === id; }) ? id : 'classic';
+    document.documentElement.dataset.theme = next;
+    state.theme = next;
+    save();
+    renderThemeSheet();
+  }
+
+  function openThemeSheet() {
+    renderThemeSheet();
+    $('themeSheet').classList.remove('hidden');
+  }
+
+  function closeThemeSheet() {
+    $('themeSheet').classList.add('hidden');
+  }
+
+  /* ---------- رقابت ---------- */
+
+  const RIVALS = [
+    { name: 'آوا', xp: 420 },
+    { name: 'سام', xp: 360 },
+    { name: 'نیلا', xp: 300 },
+    { name: 'بردیا', xp: 240 },
+    { name: 'سوگند', xp: 180 },
+    { name: 'کیان', xp: 130 },
+    { name: 'مهسا', xp: 90 },
+    { name: 'رهام', xp: 55 }
+  ];
+
+  function renderLeague() {
+    const rows = RIVALS.map(function (rival) {
+      return { name: rival.name, xp: rival.xp, me: false };
+    });
+    rows.push({ name: 'تو', xp: state.xp, me: true });
+    rows.sort(function (a, b) {
+      return b.xp - a.xp || (a.me ? -1 : 1);
+    });
+
+    const myIndex = rows.findIndex(function (row) { return row.me; });
+    const above = myIndex > 0 ? rows[myIndex - 1] : null;
+    const percent = above ? Math.min(100, Math.round((state.xp / above.xp) * 100)) : 100;
+
+    setText('myRank', toFa(myIndex + 1));
+    setText('myRankTitle', myIndex === 0
+      ? 'صدر جدول'
+      : 'جایگاه ' + toFa(myIndex + 1) + ' از ' + toFa(rows.length));
+    setText('myXp', toFa(state.xp) + ' امتیاز');
+    setText('myTarget', above
+      ? 'برای گذشتن از ' + above.name + '، ' +
+        toFa(Math.max(0, above.xp - state.xp + 5)) + ' امتیاز دیگر لازم داری.'
+      : 'صدر جدول را نگه دار؛ رقیبان در تعقیب‌اند.');
+    $('myBar').style.width = percent + '%';
+
+    $('leagueList').innerHTML = rows.map(function (row, index) {
+      return '<div class="league-row' + (row.me ? ' league-row--me' : '') + '">' +
+        '<span class="league-no">' + toFa(index + 1) + '</span>' +
+        '<span class="league-name">' + row.name + '</span>' +
+        '<span class="league-xp">' + toFa(row.xp) + '</span>' +
+        '</div>';
+    }).join('');
   }
 
   /* ---------- رویدادها ---------- */
@@ -521,6 +619,18 @@
       case 'reset':
         resetProgress();
         break;
+      case 'open-theme':
+        openThemeSheet();
+        break;
+      case 'close-theme':
+        if (el.classList.contains('sheet-backdrop') && event.target !== el) break;
+        closeThemeSheet();
+        break;
+      case 'set-theme':
+        applyTheme(el.dataset.theme);
+        closeThemeSheet();
+        toast('تم «' + themeName(el.dataset.theme) + '» انتخاب شد.');
+        break;
       default:
         break;
     }
@@ -533,6 +643,7 @@
   /* ---------- شروع ---------- */
 
   setText('homeTotal', toFa(TOTAL));
+  applyTheme(state.theme);
   refreshHeader();
   renderHome();
   go('home');

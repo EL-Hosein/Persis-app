@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0e6b5b" />
-  <title>زبان‌یار — یادگیری واژه‌های انگلیسی</title>
-  <meta name="description" content="زبان‌یار: واژه‌ها و اصطلاح‌های پرکاربرد انگلیسی را با فلش‌کارت، آزمون کوتاه و تکرار روزانه یاد بگیرید." />
+  <title>پرسس — Persis Language Academy</title>
+  <meta name="description" content="پرسس (Persis Language Academy): واژه‌ها و اصطلاح‌های پرکاربرد انگلیسی را با فلش‌کارت، آزمون کوتاه و جدول رقابت یاد بگیرید." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -14,11 +14,23 @@
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="brand">زبان<span>یار</span></div>
-      <div class="streak" id="streakBadge" title="روزهای پیوستهٔ تمرین">
-        <span aria-hidden="true">🔥</span>
-        <b id="streakCount">۰</b>
-        <span class="streak-label">روز</span>
+      <div class="brand">
+        <span class="brand-fa">پرسس</span>
+        <span class="brand-en">Persis Language Academy</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" data-action="open-theme" aria-label="انتخاب تم">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3a9 9 0 1 0 0 18c1.3 0 1.9-.9 1.9-1.8 0-1-.7-1.6-1.6-1.6h-1a2 2 0 0 1 0-4h3.4A5.3 5.3 0 0 0 20 8.4C20 4.9 16.4 3 12 3Z"/>
+            <circle cx="8.2" cy="9.2" r="1"/>
+            <circle cx="12" cy="7.2" r="1"/>
+          </svg>
+        </button>
+        <div class="streak" id="streakBadge" title="روزهای پیوستهٔ تمرین">
+          <span aria-hidden="true">🔥</span>
+          <b id="streakCount">۰</b>
+          <span class="streak-label">روز</span>
+        </div>
       </div>
     </header>
 
@@ -168,7 +180,44 @@
           </div>
         </div>
       </section>
+
+      <!-- رقابت -->
+      <section class="view" id="view-league">
+        <h1 class="page-title">رقابت</h1>
+        <p class="muted">امتیازت را با هم‌کلاسی‌های نمونه بسنج؛ هر پاسخ درست در فلش‌کارت و آزمون ۵ امتیاز دارد.</p>
+
+        <div class="league-top">
+          <span class="league-rank" id="myRank">۱</span>
+          <div class="league-body">
+            <p class="eyebrow">جایگاه تو</p>
+            <h2 id="myRankTitle">—</h2>
+            <p class="muted" id="myXp">۰ امتیاز</p>
+            <div class="league-bar"><i id="myBar" style="width:0%"></i></div>
+            <p class="league-target" id="myTarget">—</p>
+          </div>
+        </div>
+
+        <h2 class="section-title">جدول رتبه‌بندی</h2>
+        <div class="league-list" id="leagueList"></div>
+
+        <p class="footnote">
+          امتیاز رقیبان در این جدول نمونه‌ای و ثابت است؛ برای رقابت واقعی با دوستان به حساب کاربری و سرور نیاز است.
+        </p>
+      </section>
     </main>
+
+    <div class="sheet-backdrop hidden" id="themeSheet" data-action="close-theme">
+      <div class="sheet" role="dialog" aria-label="انتخاب تم">
+        <div class="sheet-head">
+          <h2>تم برنامه</h2>
+          <button class="icon-btn" data-action="close-theme" aria-label="بستن">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="muted">یکی از تم‌ها را انتخاب کن؛ همان لحظه روی کل برنامه اعمال می‌شود.</p>
+        <div class="theme-grid" id="themeGrid"></div>
+      </div>
+    </div>
 
     <nav class="tabbar" aria-label="بخش‌های برنامه">
       <button class="tab active" data-action="go" data-view="home">
@@ -186,6 +235,10 @@
       <button class="tab" data-action="go" data-view="quiz">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
         <span>آزمون</span>
+      </button>
+      <button class="tab" data-action="go" data-view="league">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v4.5a4 4 0 0 1-8 0V4Z"/><path d="M8 5.5H5.5A2.5 2.5 0 0 0 8 10.5"/><path d="M16 5.5h2.5A2.5 2.5 0 0 1 16 10.5"/><path d="M12 12.5V17"/><path d="M8.5 20h7l-.5-3h-6l-.5 3Z"/></svg>
+        <span>رقابت</span>
       </button>
     </nav>
   </div>
