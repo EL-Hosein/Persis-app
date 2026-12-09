@@ -1496,3 +1496,44 @@ html[data-theme='honey'] {
   direction: ltr;
   text-align: left;
 }
+
+
+/* ---------- تنظیم تلفظ ---------- */
+
+.field {
+  display: grid;
+  gap: 7px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.field span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.field b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.select {
+  width: 100%;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  appearance: none;
+}
+
+.field input[type='range'] {
+  width: 100%;
+  accent-color: var(--teal);
+}

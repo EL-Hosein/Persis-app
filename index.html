@@ -24,6 +24,13 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button class="icon-btn" data-action="open-voice" aria-label="تنظیم تلفظ">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path d="M18.5 6a8.5 8.5 0 0 1 0 12"/>
+          </svg>
+        </button>
         <button class="icon-btn" data-action="open-theme" aria-label="انتخاب تم">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 3a9 9 0 1 0 0 18c1.3 0 1.9-.9 1.9-1.8 0-1-.7-1.6-1.6-1.6h-1a2 2 0 0 1 0-4h3.4A5.3 5.3 0 0 0 20 8.4C20 4.9 16.4 3 12 3Z"/>
@@ -259,6 +266,39 @@
         </div>
         <p class="muted">یکی از تم‌ها را انتخاب کن؛ همان لحظه روی کل برنامه اعمال می‌شود.</p>
         <div class="theme-grid" id="themeGrid"></div>
+      </div>
+    </div>
+
+    <div class="sheet-backdrop hidden" id="voiceSheet" data-action="close-voice">
+      <div class="sheet" role="dialog" aria-label="تنظیم تلفظ">
+        <div class="sheet-head">
+          <h2>تنظیم تلفظ</h2>
+          <button class="icon-btn" data-action="close-voice" aria-label="بستن">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="muted" id="voiceHint">واژه‌ها اول با تلفظ ضبط‌شدهٔ انسانی پخش می‌شوند و اگر نبود، با بهترین صدای دستگاه.</p>
+
+        <label class="field">
+          <span>صدا</span>
+          <select class="select" id="voiceSelect"></select>
+        </label>
+
+        <label class="field">
+          <span>سرعت گفتار <b id="rateValue">۰٫۹۵</b></span>
+          <input type="range" id="rateRange" min="0.7" max="1.1" step="0.05" value="0.95" />
+        </label>
+
+        <div class="result-actions">
+          <button class="btn btn-primary" data-action="test-voice">شنیدن نمونه</button>
+          <button class="btn btn-ghost" data-action="reload-audio">تازه‌سازی تلفظ‌های انسانی</button>
+        </div>
+
+        <p class="footnote">
+          تلفظ‌های ضبط‌شده از Free Dictionary API و ویکی‌شنری است (CC BY-SA 3.0). برای طبیعی‌تر شدن تلفظ، در آیفون
+          Settings → Accessibility → Spoken Content → Voices → English یکی از صداهای Premium یا Enhanced را دانلود کن،
+          بعد به همین صفحه برگرد.
+        </p>
       </div>
     </div>
 

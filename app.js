@@ -97,6 +97,8 @@
       history: {},
       xp: 0,
       theme: 'classic',
+      voiceName: '',
+      rate: 0.95,
       quizTypes: QUIZ_TYPES.map(function (type) { return type.id; })
     };
   }
@@ -153,6 +155,8 @@
         history: data.history && typeof data.history === 'object' ? data.history : {},
         xp: Number(data.xp) || 0,
         theme: typeof data.theme === 'string' ? data.theme : 'classic',
+        voiceName: typeof data.voiceName === 'string' ? data.voiceName : '',
+        rate: Number(data.rate) || 0.95,
         quizTypes: savedTypes.length ? savedTypes : knownTypes
       };
     } catch (err) {
@@ -304,7 +308,35 @@
 
   /* ---------- صدا ---------- */
 
+  const AUDIO_API = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
+  const AUDIO_STORE = 'persis.audio.v1';
+  const VOICE_HINTS = [
+    'premium', 'enhanced', 'neural', 'natural', 'siri', 'samantha', 'ava',
+    'allison', 'susan', 'serena', 'daniel', 'karen', 'moira', 'tessa',
+    'google', 'microsoft'
+  ];
+
   let voices = [];
+  let audioUrls = loadAudioStore();
+  const audioPending = {};
+
+  function loadAudioStore() {
+    try {
+      const raw = localStorage.getItem(AUDIO_STORE);
+      const data = raw ? JSON.parse(raw) : null;
+      return data && typeof data === 'object' ? data : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function saveAudioStore() {
+    try {
+      localStorage.setItem(AUDIO_STORE, JSON.stringify(audioUrls));
+    } catch (err) {
+      /* حافظهٔ مرورگر در دسترس نیست */
+    }
+  }
 
   function loadVoices() {
     if (!speechOk) return;
@@ -313,6 +345,8 @@
     } catch (err) {
       voices = [];
     }
+    const sheet = $('voiceSheet');
+    if (sheet && !sheet.classList.contains('hidden')) renderVoiceOptions();
   }
 
   if (speechOk) {
@@ -320,33 +354,196 @@
     window.speechSynthesis.onvoiceschanged = loadVoices;
   }
 
-  function findVoice(lang) {
-    const want = lang.replace('_', '-').toLowerCase();
-    return voices.find(function (voice) {
-      return voice.lang && voice.lang.replace('_', '-').toLowerCase() === want;
-    }) || voices.find(function (voice) {
+  function englishVoices() {
+    return voices.filter(function (voice) {
       return voice.lang && voice.lang.toLowerCase().indexOf('en') === 0;
-    }) || null;
+    });
   }
 
-  function speak(text, accent) {
-    if (!text) return;
+  function voiceScore(voice) {
+    const name = (voice.name || '').toLowerCase();
+    let score = 0;
+    VOICE_HINTS.forEach(function (hint, index) {
+      if (name.indexOf(hint) !== -1) score = Math.max(score, 100 - index * 5);
+    });
+    if (voice.localService) score += 1;
+    return score;
+  }
+
+  function pickVoice(lang) {
+    const list = englishVoices();
+    if (!list.length) return null;
+
+    const wanted = (lang || 'en-US').replace('_', '-').toLowerCase().slice(0, 5);
+    const chosen = list.find(function (voice) { return voice.name === state.voiceName; });
+
+    if (chosen) {
+      const chosenLang = chosen.lang.replace('_', '-').toLowerCase();
+      if (!lang || chosenLang.indexOf(wanted) === 0) return chosen;
+    }
+
+    const matching = list.filter(function (voice) {
+      return voice.lang.replace('_', '-').toLowerCase().indexOf(wanted) === 0;
+    });
+    const pool = matching.length ? matching : list;
+    return pool.slice().sort(function (a, b) { return voiceScore(b) - voiceScore(a); })[0];
+  }
+
+  // تلفظ‌های ضبط‌شدهٔ انسانی از Free Dictionary API (ویکشنری، CC BY-SA 3.0)
+  function lookupAudio(text) {
+    if (Object.prototype.hasOwnProperty.call(audioUrls, text)) {
+      return Promise.resolve(audioUrls[text]);
+    }
+    if (audioPending[text]) return audioPending[text];
+    if (!navigator.onLine || typeof fetch !== 'function') return Promise.resolve([]);
+
+    audioPending[text] = fetch(AUDIO_API + encodeURIComponent(text))
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (data) {
+        const urls = [];
+        if (Array.isArray(data)) {
+          data.forEach(function (entry) {
+            (entry.phonetics || []).forEach(function (item) {
+              if (item && item.audio && urls.indexOf(item.audio) === -1) urls.push(item.audio);
+            });
+          });
+        }
+        audioUrls[text] = urls;
+        saveAudioStore();
+        delete audioPending[text];
+        return urls;
+      })
+      .catch(function () {
+        delete audioPending[text];
+        return [];
+      });
+
+    return audioPending[text];
+  }
+
+  function pickAudio(urls, accent) {
+    if (!urls || !urls.length) return null;
+    const want = accent === 'en-GB' ? '-uk' : '-us';
+    const exact = urls.find(function (url) { return url.indexOf(want) !== -1; });
+    if (exact) return exact;
+    return urls.find(function (url) { return /-(uk|us)\./.test(url); }) || urls[0];
+  }
+
+  function playAudioUrl(url, text, lang) {
+    let fellBack = false;
+    const fallback = function () {
+      if (fellBack) return;
+      fellBack = true;
+      tts(text, lang);
+    };
+    try {
+      const audio = new Audio(url);
+      audio.onerror = fallback;
+      const played = audio.play();
+      if (played && played.catch) played.catch(fallback);
+    } catch (err) {
+      fallback();
+    }
+  }
+
+  function tts(text, lang) {
     if (!speechOk) {
-      toast('مرورگر فعلی تلفظ را پشتیبانی نمی‌کند.');
+      toast('پخش تلفظ در این مرورگر ممکن نیست.');
       return;
     }
-    const lang = accent || 'en-US';
     try {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      const voice = findVoice(lang);
+      const voice = pickVoice(lang);
       if (voice) utterance.voice = voice;
-      utterance.lang = lang;
-      utterance.rate = 0.92;
+      utterance.lang = voice ? voice.lang : (lang || 'en-US');
+      utterance.rate = Number(state.rate) || 0.95;
+      utterance.pitch = 1;
       window.speechSynthesis.speak(utterance);
     } catch (err) {
       toast('پخش تلفظ ممکن نشد.');
     }
+  }
+
+  function isLookupWord(text) {
+    const clean = String(text).trim();
+    return /^[A-Za-z][A-Za-z\s'-]{0,39}$/.test(clean) && clean.split(/\s+/).length <= 4;
+  }
+
+  function speak(text, accent) {
+    if (!text) return;
+    const lang = accent || 'en-US';
+
+    if (speechOk) {
+      try { window.speechSynthesis.cancel(); } catch (err) { /* ignore */ }
+    }
+
+    if (!isLookupWord(text)) {
+      tts(text, lang);
+      return;
+    }
+
+    lookupAudio(text).then(function (urls) {
+      const url = pickAudio(urls, lang);
+      if (url) playAudioUrl(url, text, lang);
+      else tts(text, lang);
+    });
+  }
+
+  // گرفتن بی‌سروصدای تلفظ‌های انسانی در پس‌زمینه
+  function prefetchAudio() {
+    if (!navigator.onLine || typeof fetch !== 'function') return;
+    const words = WORDS.map(function (word) { return word.en; });
+    let index = 0;
+
+    const step = function () {
+      if (index >= words.length) return;
+      const word = words[index];
+      index += 1;
+      if (Object.prototype.hasOwnProperty.call(audioUrls, word)) {
+        setTimeout(step, 30);
+        return;
+      }
+      lookupAudio(word).then(function () { setTimeout(step, 140); });
+    };
+
+    setTimeout(step, 900);
+  }
+
+  /* ---------- تنظیم تلفظ ---------- */
+
+  function renderVoiceOptions() {
+    const select = $('voiceSelect');
+    if (!select) return;
+
+    const list = englishVoices().slice().sort(function (a, b) {
+      return voiceScore(b) - voiceScore(a);
+    });
+
+    let html = '<option value="">خودکار — بهترین صدای دستگاه</option>';
+    list.forEach(function (voice) {
+      html += '<option value="' + attr(voice.name) + '"' +
+        (state.voiceName === voice.name ? ' selected' : '') + '>' +
+        attr(voice.name + ' · ' + voice.lang) + '</option>';
+    });
+    select.innerHTML = html;
+
+    if (!list.length) {
+      setText('voiceHint', 'صدای انگلیسی روی این دستگاه پیدا نشد؛ مرورگر با صدای پیش‌فرض می‌خواند.');
+    }
+  }
+
+  function rateLabel(rate) {
+    return toFa(Number(rate).toFixed(2).replace('.', '٫'));
+  }
+
+  function openVoiceSheet() {
+    renderVoiceOptions();
+    const rate = Number(state.rate) || 0.95;
+    const range = $('rateRange');
+    if (range) range.value = String(rate);
+    setText('rateValue', rateLabel(rate));
+    $('voiceSheet').classList.remove('hidden');
   }
 
   /* ---------- ضبط صدای زبان‌آموز ---------- */
@@ -1204,6 +1401,22 @@
         closeThemeSheet();
         toast('تم «' + themeName(el.dataset.theme) + '» انتخاب شد.');
         break;
+      case 'open-voice':
+        openVoiceSheet();
+        break;
+      case 'close-voice':
+        if (el.classList.contains('sheet-backdrop') && event.target !== el) break;
+        $('voiceSheet').classList.add('hidden');
+        break;
+      case 'test-voice':
+        speak('Natural voices make English easier to learn.');
+        break;
+      case 'reload-audio':
+        Object.keys(audioUrls).forEach(function (key) { delete audioUrls[key]; });
+        saveAudioStore();
+        prefetchAudio();
+        toast('تلفظ‌های انسانی از نو گرفته می‌شوند.');
+        break;
       default:
         break;
     }
@@ -1211,6 +1424,19 @@
 
   $('deckSearch').addEventListener('input', function (event) {
     renderDeckWords(event.target.value);
+  });
+
+  $('voiceSelect').addEventListener('change', function (event) {
+    state.voiceName = event.target.value;
+    save();
+    speak('This is how I sound.');
+    toast('صدا ذخیره شد.');
+  });
+
+  $('rateRange').addEventListener('input', function (event) {
+    state.rate = Number(event.target.value) || 0.95;
+    setText('rateValue', rateLabel(state.rate));
+    save();
   });
 
   /* ---------- شروع ---------- */
@@ -1221,4 +1447,5 @@
   refreshHeader();
   renderHome();
   go('home');
+  prefetchAudio();
 })();
