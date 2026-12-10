@@ -30,12 +30,33 @@
   const recordOk = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia &&
     window.MediaRecorder);
 
-  const WORDS = DECKS.flatMap(function (deck) {
-    return deck.words.map(function (word) {
-      return Object.assign({ deckId: deck.id, deckTitle: deck.title }, word);
+  const QUIZ_SECONDS = 20;
+
+  const TRACKS = [
+    { id: 'school', title: 'انگلیسی مدرسه', note: 'کتاب هفتم، درس به درس', intro: 'درس‌های کتاب هفتم؛ هر درس واژه‌های همان درس را دارد.', ready: true },
+    { id: 'general', title: 'انگلیسی عمومی', note: 'واژه‌های پرکاربرد زبان', intro: '', ready: false },
+    { id: 'immigration', title: 'انگلیسی مهاجرت', note: 'اداری، شغلی و مصاحبه', intro: '', ready: false },
+    { id: 'daily', title: 'انگلیسی روزمره', note: 'گفت‌وگوهای روزانه', intro: 'چهار دستهٔ واژهٔ پرکاربرد، هر دسته ۱۰ واژه با تلفظ و مثال.', ready: true }
+  ];
+
+  const TRACK_DECKS = { daily: DECKS, school: SCHOOL_DECKS };
+
+  // هر واژه کلید پیشرفت خودش را دارد تا واژه‌های دو مسیر روی هم نیفتند
+  function prepareDecks(decks, prefix) {
+    decks.forEach(function (deck) {
+      deck.words.forEach(function (word) {
+        word.key = prefix + word.en;
+        word.deckId = deck.id;
+        word.deckTitle = deck.title;
+      });
     });
-  });
-  const TOTAL = WORDS.length;
+  }
+  prepareDecks(DECKS, '');
+  prepareDecks(SCHOOL_DECKS, 'g7:');
+
+  let DECK_LIST = [];
+  let WORDS = [];
+  let TOTAL = 0;
 
   function $(id) {
     return document.getElementById(id);
@@ -101,6 +122,8 @@
       rate: 0.95,
       sound: true,
       motion: true,
+      quizMode: 'untimed',
+      track: null,
       quizTypes: QUIZ_TYPES.map(function (type) { return type.id; })
     };
   }
@@ -161,7 +184,10 @@
         rate: Number(data.rate) || 0.95,
         sound: data.sound !== false,
         motion: data.motion !== false,
-        quizTypes: savedTypes.length ? savedTypes : knownTypes
+        quizTypes: savedTypes.length ? savedTypes : knownTypes,
+        quizMode: data.quizMode === 'timed' ? 'timed' : 'untimed',
+        // پیشرفت قدیمی همان واژه‌های روزمره است
+        track: typeof data.track === 'string' ? data.track : (Object.keys(words).length ? 'daily' : null)
       };
     } catch (err) {
       return emptyState();
@@ -246,7 +272,7 @@
 
   function masteredCount() {
     return WORDS.filter(function (word) {
-      const record = recordOf(word.en);
+      const record = recordOf(word.key);
       return record && record.level >= MASTERED_AT;
     }).length;
   }
@@ -254,14 +280,14 @@
   function dueCount() {
     const now = Date.now();
     return WORDS.filter(function (word) {
-      const record = recordOf(word.en);
+      const record = recordOf(word.key);
       return !record || record.due <= now;
     }).length;
   }
 
   function difficultCount() {
     return WORDS.filter(function (word) {
-      const record = recordOf(word.en);
+      const record = recordOf(word.key);
       return record && record.seen > 0 && record.level < 2;
     }).length;
   }
@@ -272,7 +298,7 @@
       ? WORDS.filter(function (word) { return word.deckId === deckId; })
       : WORDS;
     return pool.map(function (word) {
-      const record = recordOf(word.en);
+      const record = recordOf(word.key);
       return { word: word, due: record ? record.due : 0, level: record ? record.level : 0 };
     }).sort(function (a, b) {
       return a.due - b.due || a.level - b.level;
@@ -290,11 +316,11 @@
     return 'مرور: ' + toFa(Math.max(1, Math.round(diff / DAY))) + ' روز دیگر';
   }
 
-  function reviewWord(en, correct) {
-    const previous = recordOf(en) || newRecord();
+  function reviewWord(key, correct) {
+    const previous = recordOf(key) || newRecord();
     const level = correct ? clampLevel(previous.level + 1) : clampLevel(previous.level - 2);
 
-    state.words[en] = {
+    state.words[key] = {
       level: level,
       due: Date.now() + nextInterval(correct ? level : 0),
       seen: previous.seen + 1,
@@ -812,6 +838,7 @@
 
   function go(view) {
     stopStudyTimer();
+    stopQuizTimer();
 
     document.querySelectorAll('.view').forEach(function (el) {
       el.classList.toggle('active', el.id === 'view-' + view);
@@ -828,6 +855,7 @@
       $('quizPlay').hidden = !running;
       $('quizIntro').hidden = Boolean(running);
       $('quizResult').hidden = true;
+      if (running && quiz.timed) startQuizTimer();
     }
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -841,7 +869,7 @@
 
   function deckCard(deck) {
     const learned = deck.words.filter(function (word) {
-      const record = recordOf(word.en);
+      const record = recordOf(word.key);
       return record && record.level >= MASTERED_AT;
     }).length;
     const percent = Math.round((learned / deck.words.length) * 100);
@@ -878,7 +906,7 @@
     if (ring) ring.style.strokeDashoffset = String(RING_LEN * (1 - percent / 100));
 
     const container = $('homeDecks');
-    if (container) container.innerHTML = DECKS.map(deckCard).join('');
+    if (container) container.innerHTML = DECK_LIST.map(deckCard).join('');
 
     renderReport();
     refreshHeader();
@@ -888,7 +916,7 @@
     const today = historyOf(new Date());
     let levels = 0;
     WORDS.forEach(function (word) {
-      const record = recordOf(word.en);
+      const record = recordOf(word.key);
       if (record) levels += record.level;
     });
     const mastery = Math.round((levels / (TOTAL * 5)) * 100);
@@ -933,7 +961,7 @@
     if (!container) return;
 
     const weak = WORDS.map(function (word) {
-      return { word: word, record: recordOf(word.en) };
+      return { word: word, record: recordOf(word.key) };
     }).filter(function (item) {
       return item.record && item.record.level < MASTERED_AT;
     }).sort(function (a, b) {
@@ -957,13 +985,13 @@
 
   function renderDecks() {
     const container = $('deckGrid');
-    if (container) container.innerHTML = DECKS.map(deckCard).join('');
+    if (container) container.innerHTML = DECK_LIST.map(deckCard).join('');
   }
 
   let activeDeck = null;
 
   function openDeck(deckId) {
-    activeDeck = DECKS.find(function (deck) { return deck.id === deckId; }) || null;
+    activeDeck = DECK_LIST.find(function (deck) { return deck.id === deckId; }) || null;
     if (!activeDeck) return;
 
     setText('deckTitle', activeDeck.title);
@@ -989,7 +1017,7 @@
   }
 
   function wordRow(word) {
-    const record = recordOf(word.en);
+    const record = recordOf(word.key);
     const hasClip = Boolean(recording.urls[word.en]);
     const recordLabel = recording.active && recording.word === word.en
       ? 'توقف'
@@ -1100,10 +1128,10 @@
     if (!session || session.index >= session.queue.length) return;
     const word = session.queue[session.index];
 
-    reviewWord(word.en, correct);
+    reviewWord(word.key, correct);
     sfx(correct ? 'correct' : 'wrong');
     pulse($('flashcard'), correct);
-    const record = recordOf(word.en);
+    const record = recordOf(word.key);
     if (correct && record && record.level === 5) sfx('level');
     if (correct) {
       session.correct += 1;
@@ -1123,6 +1151,25 @@
     return state.quizTypes.filter(function (id) {
       return id !== 'listen' || speechOk;
     });
+  }
+
+  function renderQuizModes() {
+    const container = $('quizModes');
+    if (!container) return;
+    const modes = [
+      { id: 'untimed', label: 'بدون زمان' },
+      { id: 'timed', label: 'با زمان (' + toFa(QUIZ_SECONDS) + ' ثانیه هر پرسش)' }
+    ];
+    container.innerHTML = modes.map(function (mode) {
+      return '<button class="type-chip' + (state.quizMode === mode.id ? ' type-chip--active' : '') +
+        '" data-action="set-quiz-mode" data-mode="' + mode.id + '">' + mode.label + '</button>';
+    }).join('');
+  }
+
+  function setQuizMode(mode) {
+    state.quizMode = mode === 'timed' ? 'timed' : 'untimed';
+    save();
+    renderQuizModes();
   }
 
   function renderQuizTypes() {
@@ -1293,7 +1340,7 @@
       return;
     }
 
-    quiz = { deckId: deck, questions: questions, index: 0, score: 0, wrong: [] };
+    quiz = { deckId: deck, questions: questions, index: 0, score: 0, wrong: [], timed: state.quizMode === 'timed' };
 
     go('quiz');
     $('quizIntro').hidden = true;
@@ -1301,6 +1348,41 @@
     $('quizPlay').hidden = false;
     startStudyTimer();
     renderQuestion();
+  }
+
+  let quizTimer = null;
+
+  function stopQuizTimer() {
+    if (quizTimer) clearInterval(quizTimer);
+    quizTimer = null;
+  }
+
+  // پرسش زمان‌دار: وقتی زمان تمام شود، پاسخ نادرست حساب می‌شود
+  function startQuizTimer() {
+    stopQuizTimer();
+    const wrap = $('quizTimer');
+    if (!wrap) return;
+    const timed = Boolean(quiz && quiz.timed && quiz.index < quiz.questions.length);
+    wrap.classList.toggle('hidden', !timed);
+    wrap.classList.remove('quiz-timer--low');
+    if (!timed) return;
+
+    const limit = QUIZ_SECONDS * 1000;
+    const endAt = Date.now() + limit;
+    const fill = $('quizTimerFill');
+    const text = $('quizTimerText');
+    const tick = function () {
+      const left = Math.max(0, endAt - Date.now());
+      fill.style.width = Math.round((left / limit) * 100) + '%';
+      text.textContent = toFa(Math.ceil(left / 1000)) + ' ثانیه';
+      wrap.classList.toggle('quiz-timer--low', left <= 5000);
+      if (left <= 0) {
+        stopQuizTimer();
+        answerQuiz(-1);
+      }
+    };
+    tick();
+    quizTimer = setInterval(tick, 200);
   }
 
   function renderQuestion() {
@@ -1328,6 +1410,7 @@
     }).join('');
 
     if (question.listen) speak(question.word.en, state.voice);
+    startQuizTimer();
   }
 
   function replayQuizAudio() {
@@ -1338,6 +1421,7 @@
   function answerQuiz(index) {
     if (!quiz || quiz.index >= quiz.questions.length) return;
     const question = quiz.questions[quiz.index];
+    stopQuizTimer();
     const buttons = Array.prototype.slice.call(document.querySelectorAll('#quizOptions .option'));
     const correct = question.options[index] === question.answer;
 
@@ -1347,7 +1431,7 @@
       else if (i === index) button.classList.add('option--wrong');
     });
 
-    reviewWord(question.word.en, correct);
+    reviewWord(question.word.key, correct);
     sfx(correct ? 'correct' : 'wrong');
     pulse(document.querySelector('.quiz-card'), correct);
     if (correct) quiz.score += 1;
@@ -1364,6 +1448,7 @@
     $('quizPlay').hidden = true;
     $('quizResult').hidden = false;
     stopStudyTimer();
+    stopQuizTimer();
 
     const quizBar = $('quizBar');
     if (quizBar) quizBar.style.width = '100%';
@@ -1396,8 +1481,12 @@
     const ok = window.confirm('همهٔ پیشرفت پاک شود و از نو شروع کنیم؟');
     if (!ok) return;
     const theme = state.theme;
+    const trackId = state.track;
+    const mode = state.quizMode;
     state = emptyState();
     state.theme = theme;
+    state.track = trackId;
+    state.quizMode = mode;
     save();
     quiz = null;
     session = null;
@@ -1451,6 +1540,57 @@
 
   function closeThemeSheet() {
     $('themeSheet').classList.add('hidden');
+  }
+
+  /* ---------- مسیر یادگیری ---------- */
+
+  function setTrackData(id) {
+    DECK_LIST = TRACK_DECKS[id] || DECKS;
+    WORDS = [];
+    DECK_LIST.forEach(function (deck) {
+      WORDS = WORDS.concat(deck.words);
+    });
+    TOTAL = WORDS.length;
+
+    const info = TRACKS.find(function (item) { return item.id === id; });
+    setText('trackLabel', 'مسیر: ' + (info ? info.title : 'انگلیسی روزمره'));
+    setText('decksIntro', info ? info.intro : '');
+  }
+
+  function renderTrackSheet() {
+    const grid = $('trackGrid');
+    if (!grid) return;
+    grid.innerHTML = TRACKS.map(function (item) {
+      const active = state.track === item.id;
+      return '<button class="theme-card' + (active ? ' theme-card--active' : '') + '"' +
+        (item.ready ? ' data-action="set-track" data-track="' + item.id + '"' : ' disabled') + '>' +
+        '<span class="theme-name">' + item.title + '</span>' +
+        '<span class="theme-note">' + (item.ready ? item.note : 'به‌زودی') + '</span>' +
+        '</button>';
+    }).join('');
+  }
+
+  function openTrackSheet() {
+    renderTrackSheet();
+    $('trackSheet').classList.remove('hidden');
+  }
+
+  function closeTrackSheet() {
+    $('trackSheet').classList.add('hidden');
+  }
+
+  function chooseTrack(id) {
+    const info = TRACKS.find(function (item) { return item.id === id; });
+    if (!info || !info.ready) return;
+    state.track = id;
+    save();
+    quiz = null;
+    session = null;
+    setTrackData(id);
+    closeTrackSheet();
+    go('home');
+    prefetchAudio();
+    toast('مسیر «' + info.title + '» انتخاب شد.');
   }
 
   /* ---------- رقابت ---------- */
@@ -1547,6 +1687,19 @@
       case 'reset':
         resetProgress();
         break;
+      case 'open-track':
+        openTrackSheet();
+        break;
+      case 'close-track':
+        if (el.classList.contains('sheet-backdrop') && event.target !== el) break;
+        closeTrackSheet();
+        break;
+      case 'set-track':
+        chooseTrack(el.dataset.track);
+        break;
+      case 'set-quiz-mode':
+        setQuizMode(el.dataset.mode);
+        break;
       case 'open-theme':
         openThemeSheet();
         break;
@@ -1611,13 +1764,15 @@
 
   /* ---------- شروع ---------- */
 
-  setText('homeTotal', toFa(TOTAL));
+  setTrackData(state.track || 'daily');
   applyTheme(state.theme);
   applyMotion();
   renderQuizTypes();
+  renderQuizModes();
   renderToggles();
   refreshHeader();
   renderHome();
   go('home');
   prefetchAudio();
+  if (!state.track) openTrackSheet();
 })();

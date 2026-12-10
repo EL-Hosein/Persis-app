@@ -68,6 +68,11 @@
           </div>
         </div>
 
+        <button class="track-row" data-action="open-track">
+          <span id="trackLabel">مسیر: —</span>
+          <span class="track-change">تغییر ←</span>
+        </button>
+
         <div class="stats">
           <div class="stat">
             <b id="statStreak">۰</b>
@@ -129,7 +134,7 @@
       <!-- درس‌ها -->
       <section class="view" id="view-decks">
         <h1 class="page-title">درس‌ها</h1>
-        <p class="muted">چهار دستهٔ واژهٔ پرکاربرد، هر دسته ۱۰ واژه با تلفظ و مثال.</p>
+        <p class="muted" id="decksIntro">چهار دستهٔ واژهٔ پرکاربرد، هر دسته ۱۰ واژه با تلفظ و مثال.</p>
         <div class="grid grid--wide" id="deckGrid"></div>
       </section>
 
@@ -199,6 +204,8 @@
           <p class="muted">هشت پرسش از واژه‌های درس‌ها؛ نوع پرسش‌ها را خودت انتخاب کن.</p>
           <h2 class="section-title">نوع پرسش‌ها</h2>
           <div class="type-chips" id="quizTypes"></div>
+          <h2 class="section-title">حالت زمان</h2>
+          <div class="type-chips" id="quizModes"></div>
           <button class="btn btn-primary btn-block" data-action="start-quiz">شروع آزمون</button>
         </div>
 
@@ -208,6 +215,10 @@
             <span class="pill pill--soft" id="quizScore">۰ درست</span>
           </div>
           <div class="mini-bar"><i id="quizBar"></i></div>
+          <div class="quiz-timer hidden" id="quizTimer">
+            <div class="mini-bar"><i id="quizTimerFill"></i></div>
+            <span id="quizTimerText"></span>
+          </div>
           <div class="quiz-card">
             <p class="quiz-prompt" id="quizHint">—</p>
             <p class="quiz-word quiz-word--en" id="quizWord">—</p>
@@ -268,6 +279,19 @@
         </div>
         <p class="muted">یکی از تم‌ها را انتخاب کن؛ همان لحظه روی کل برنامه اعمال می‌شود.</p>
         <div class="theme-grid" id="themeGrid"></div>
+      </div>
+    </div>
+
+    <div class="sheet-backdrop hidden" id="trackSheet" data-action="close-track">
+      <div class="sheet" role="dialog" aria-label="انتخاب مسیر">
+        <div class="sheet-head">
+          <h2>مسیر یادگیری</h2>
+          <button class="icon-btn" data-action="close-track" aria-label="بستن">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="muted">هدفت را انتخاب کن؛ واژه‌ها، آزمون‌ها و صفحهٔ خانه همان‌جا تنظیم می‌شوند.</p>
+        <div class="theme-grid" id="trackGrid"></div>
       </div>
     </div>
 
@@ -342,6 +366,7 @@
   </div>
 
   <script src="data.js"></script>
+  <script src="data-school.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1746,3 +1746,61 @@ html[data-theme='honey'] {
     animation: none;
   }
 }
+
+
+/* مسیر یادگیری و تایمر آزمون */
+.track-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 18px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: start;
+}
+
+.track-change {
+  color: var(--teal);
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.theme-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.quiz-timer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  color: var(--ink-soft);
+  font-size: 0.9em;
+}
+
+.quiz-timer.hidden {
+  display: none;
+}
+
+.quiz-timer .mini-bar {
+  flex: 1;
+  margin: 0;
+}
+
+.quiz-timer--low,
+.quiz-timer--low span {
+  color: var(--danger);
+}
+
+.quiz-timer--low i {
+  background: var(--danger);
+}
